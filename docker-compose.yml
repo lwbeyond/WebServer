@@ -1,0 +1,17 @@
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: webserver-mysql
+    restart: unless-stopped
+    command: --default-authentication-plugin=mysql_native_password
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: webserver
+      MYSQL_USER: webserver
+      MYSQL_PASSWORD: webserver
+      MYSQL_ROOT_HOST: "%"
+    ports:
+      - "3306:3306"
+    volumes:
+      - ./db:/docker-entrypoint-initdb.d

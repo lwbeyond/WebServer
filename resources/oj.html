@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mini OJ</title>
+  <link rel="stylesheet" href="/oj.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Mini OJ</h1>
+      <p>注册 / 登录 / 选题 / 提交 / 判题</p>
+    </div>
+    <div class="session">
+      <span id="sessionText">未登录</span>
+      <button id="logoutBtn" class="secondary" type="button">退出</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="panel auth-panel">
+      <div class="panel-title">
+        <h2>账号</h2>
+        <div class="tabs">
+          <button id="loginTab" class="active" type="button">登录</button>
+          <button id="registerTab" type="button">注册</button>
+        </div>
+      </div>
+
+      <form id="authForm" class="form">
+        <label>
+          用户名
+          <input id="authUsername" name="username" autocomplete="username" required>
+        </label>
+        <label>
+          密码
+          <input id="authPassword" name="password" type="password" autocomplete="current-password" required>
+        </label>
+        <button id="authSubmit" type="submit">登录</button>
+      </form>
+      <p id="authMessage" class="message"></p>
+    </section>
+
+    <section class="panel problem-panel">
+      <div class="panel-title">
+        <h2>题目</h2>
+        <span id="problemCount" class="muted">加载中</span>
+      </div>
+      <div id="problemList" class="problem-list"></div>
+    </section>
+
+    <section class="panel detail-panel">
+      <div class="panel-title">
+        <h2 id="problemTitle">选择题目</h2>
+        <span id="problemId" class="badge">-</span>
+      </div>
+      <p id="problemDesc" class="description"></p>
+      <div class="io-grid">
+        <div>
+          <h3>输入样例</h3>
+          <pre id="inputExample"></pre>
+        </div>
+        <div>
+          <h3>输出样例</h3>
+          <pre id="outputExample"></pre>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel submit-panel">
+      <div class="panel-title">
+        <h2>提交</h2>
+        <span id="submitUser" class="muted">请先登录</span>
+      </div>
+      <textarea id="codeEditor" spellcheck="false"></textarea>
+      <div class="actions">
+        <button id="resetCodeBtn" class="secondary" type="button">重置代码</button>
+        <button id="submitBtn" type="button">提交评测</button>
+      </div>
+      <div id="judgeResult" class="result idle">等待提交</div>
+    </section>
+  </main>
+
+  <script src="/oj.js"></script>
+</body>
+</html>
