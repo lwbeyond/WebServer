@@ -2,6 +2,7 @@
 #include "httpconn.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cctype>
 #include <cstdlib>
 #include <sstream>
@@ -74,23 +75,58 @@ void HttpConn::SetRouter(const Router* router) {
 
 void HttpConn::init(int fd, const sockaddr_in& addr) {
     assert(fd > 0);
-    userCount++;
+    userCount.fetch_add(1, std::memory_order_relaxed);
     addr_ = addr;
     fd_ = fd;
     writeBuff_.retrieveAll();
     readBuff_.retrieveAll();
-    isClose_ = false;
+    closeRequested_.store(false, std::memory_order_relaxed);
+    // Bump before publishing the fd so a stale timer callback cannot match.
+    generation_.fetch_add(1, std::memory_order_acq_rel);
+    isClose_.store(false, std::memory_order_release);
     LOG_INFO("Client[%d](%s:%d) in, userCount:%d", fd_, GetIP(), GetPort(), (int)userCount);
 }
 
 void HttpConn::Close() {
-    response_.UnmapFile();
-    if(isClose_ == false){
-        isClose_ = true; 
-        userCount--;
-        close(fd_);
-        LOG_INFO("Client[%d](%s:%d) quit, UserCount:%d", fd_, GetIP(), GetPort(), (int)userCount);
+    bool expected = false;
+    if(!isClose_.compare_exchange_strong(expected, true,
+            std::memory_order_acq_rel, std::memory_order_acquire)) {
+        return;
     }
+    response_.UnmapFile();
+    userCount.fetch_sub(1, std::memory_order_relaxed);
+    if(fd_ >= 0) {
+        close(fd_);
+    }
+    LOG_INFO("Client[%d](%s:%d) quit, UserCount:%d", fd_, GetIP(), GetPort(), (int)userCount);
+}
+
+void HttpConn::EnterFlight() {
+    inflight_.fetch_add(1, std::memory_order_acq_rel);
+}
+
+void HttpConn::LeaveFlight() {
+    inflight_.fetch_sub(1, std::memory_order_acq_rel);
+}
+
+int HttpConn::InFlight() const {
+    return inflight_.load(std::memory_order_acquire);
+}
+
+uint64_t HttpConn::Generation() const {
+    return generation_.load(std::memory_order_acquire);
+}
+
+void HttpConn::RequestClose() {
+    closeRequested_.store(true, std::memory_order_release);
+}
+
+bool HttpConn::CloseRequested() const {
+    return closeRequested_.load(std::memory_order_acquire);
+}
+
+bool HttpConn::IsClosed() const {
+    return isClose_.load(std::memory_order_acquire);
 }
 
 int HttpConn::GetFd() const {
@@ -106,17 +142,25 @@ const char* HttpConn::GetIP() const {
 }
 
 int HttpConn::GetPort() const {
-    return addr_.sin_port;
+    return ntohs(addr_.sin_port);
 }
 
 ssize_t HttpConn::read(int* saveErrno) {
     ssize_t len = -1;
+    ssize_t total = 0;
     do {
         len = readBuff_.readFd(fd_, saveErrno);
-        if (len <= 0) {
+        if(len <= 0) {
             break;
         }
-    } while (isET);
+        total += len;
+    } while(isET);
+    // ET reads until EAGAIN or FIN. A request followed by FIN used to return
+    // 0 and the caller dropped the bytes already in the buffer. Return the
+    // bytes from this call so they can be parsed; the next read reports EOF.
+    if(total > 0) {
+        return total;
+    }
     return len;
 }
 
@@ -180,6 +224,6 @@ bool HttpConn::process() {
         iov_[1].iov_len = response_.FileLen();
         iovCnt_ = 2;
     }
-    LOG_DEBUG("filesize:%d, %d  to %d", response_.FileLen() , iovCnt_, ToWriteBytes());
+    LOG_DEBUG("filesize:%zu, %d  to %zu", response_.FileLen(), iovCnt_, ToWriteBytes());
     return true;
 }

@@ -6,7 +6,10 @@
 #include <sys/uio.h>     // readv/writev
 #include <arpa/inet.h>   // sockaddr_in
 #include <stdlib.h>      // atoi()
-#include <errno.h>      
+#include <errno.h>
+
+#include <atomic>
+#include <cstdint>
 
 #include "../log/log.h"
 #include "../pool/sqlconnRAII.h"
@@ -29,6 +32,14 @@ public:
 
     void Close();
 
+    void EnterFlight();
+    void LeaveFlight();
+    int InFlight() const;
+    uint64_t Generation() const;
+    void RequestClose();
+    bool CloseRequested() const;
+    bool IsClosed() const;
+
     int GetFd() const;
 
     int GetPort() const;
@@ -39,8 +50,8 @@ public:
     
     bool process();
 
-    int ToWriteBytes() { 
-        return iov_[0].iov_len + iov_[1].iov_len; 
+    size_t ToWriteBytes() {
+        return iov_[0].iov_len + iov_[1].iov_len;
     }
 
     bool IsKeepAlive() const {
@@ -57,7 +68,10 @@ private:
     int fd_;
     struct  sockaddr_in addr_;
 
-    bool isClose_;
+    std::atomic<bool> isClose_{true};
+    std::atomic<int> inflight_{0};
+    std::atomic<uint64_t> generation_{0};
+    std::atomic<bool> closeRequested_{false};
     
     int iovCnt_;
     struct iovec iov_[2];

@@ -1,0 +1,3 @@
+This directory exists so unit_tests can resolve sqlconnpool.h's
+#include "../log/log.h" to test/unit/log/log.h when code/log is absent.
+The real header, if added at code/log/log.h, is found first.

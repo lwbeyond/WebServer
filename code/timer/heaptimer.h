@@ -6,6 +6,7 @@
 #include <cassert>
 #include <chrono>
 #include <functional>
+#include <mutex>
 #include <unordered_map>
 #include <vector>
 
@@ -32,6 +33,9 @@ public:
 
     void Add(int id, MS timeout, TimeoutCallBack cb);
 
+    // Remove id without running its callback.
+    void Cancel(int id);
+
     void DoWork(int id);
 
     void Clear();
@@ -44,6 +48,7 @@ public:
 
     void adjust(int id, int timeout) { Adjust(id, MS(timeout)); }
     void add(int id, int timeout, const TimeoutCallBack& cb) { Add(id, MS(timeout), cb); }
+    void cancel(int id) { Cancel(id); }
     void doWork(int id) { DoWork(id); }
     void clear() { Clear(); }
     void tick() { Tick(); }
@@ -62,6 +67,9 @@ private:
     std::vector<TimerNode> heap_;
 
     std::unordered_map<int, size_t> ref_;
+
+    // Serializes the heap. Callbacks run without this lock held.
+    std::mutex mtx_;
 };
 
 #endif //HEAP_TIMER_H

@@ -44,11 +44,23 @@ int main() {
         dbPort = atoi(dbPortEnv);
     }
 
+    // 默认值与原先硬编码一致。THREAD_NUM / OPEN_LOG 供压测切换线程池和关闭日志。
+    int threadNum = 6;
+    if(const char* envThreads = getenv("THREAD_NUM")) {
+        if(envThreads[0] != '\0') {
+            threadNum = atoi(envThreads);
+        }
+    }
+    bool openLog = true;
+    if(const char* envLog = getenv("OPEN_LOG")) {
+        openLog = !(envLog[0] == '0' && envLog[1] == '\0');
+    }
+
     WebServer server(
         1316, 3, 60000, false,                         /* 端口 ET模式 timeoutMs 优雅退出  */
         dbPort, dbUser ? dbUser : "webserver", dbPass ? dbPass : "webserver",
         dbName ? dbName : "webserver",               /* Mysql配置 */
-        12, 6, true, 1, 1024);                         /* 连接池数量 线程池数量 日志开关 日志等级 日志异步队列容量 */
+        12, threadNum, openLog, 1, 1024);             /* 连接池数量 线程池数量 日志开关 日志等级 日志异步队列容量 */
     server.Start();
 } 
   

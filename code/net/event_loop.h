@@ -21,6 +21,7 @@ public:
 
     void AddTimer(int id, int timeoutMs, const TimeoutCallBack& cb);
     void AdjustTimer(int id, int timeoutMs);
+    void CancelTimer(int id);
     int GetNextTimeout();
 
     int GetEventFd(size_t i) const;

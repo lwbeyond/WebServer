@@ -6,8 +6,10 @@
 #include <cerrno>
 #include <unistd.h>
 
-Epoller::Epoller(int maxEvent):epollFd_(epoll_create1(EPOLL_CLOEXEC)), events_(maxEvent){
-    assert(epollFd_ >= 0 && events_.size() > 0);
+Epoller::Epoller(int maxEvent)
+    : epollFd_(epoll_create1(EPOLL_CLOEXEC)),
+      events_(static_cast<size_t>(maxEvent > 0 ? maxEvent : 1)) {
+    assert(epollFd_ >= 0);
 }
 
 Epoller::~Epoller() {

@@ -1,0 +1,10 @@
+---- log dir after logon ----
+1416 log/2026_11_24.log
+1758 log/2026_04_28.log
+3196 log/2026_05_06.log
+7652 log/2026_04_29.log
+104886 log/2026_11_25.log
+---- newest log line count ----
+newest=log/2026_11_25.log
+1565 log/2026_11_25.log
+104886 log/2026_11_25.log

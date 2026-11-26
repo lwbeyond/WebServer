@@ -1,6 +1,7 @@
 #include "httprequest.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cctype>
 #include <cstdlib>
 using namespace std;

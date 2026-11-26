@@ -1,0 +1,10 @@
+name=thr1_c1000
+connections=1000
+wrk_threads=8
+header=Connection: keep-alive
+url=http://127.0.0.1:1316/index.html
+server_pid=85951
+wrk=~/.local/bin/wrk
+start=2026-11-25T21:08:44+08:00
+nofile=1048576
+end=2026-11-25T21:10:22+08:00

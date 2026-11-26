@@ -29,10 +29,12 @@ void DockerPool::Init(const std::vector<std::string>& containerIds) {
 
 std::string DockerPool::Acquire() {
     std::unique_lock<std::mutex> lock(mtx_);
-    if(!inited_) {
+    cv_.wait(lock, [this] {
+        return !inited_ || !ids_.empty();
+    });
+    if(!inited_ || ids_.empty()) {
         return "";
     }
-    cv_.wait(lock, [this]() { return !ids_.empty(); });
     std::string id = ids_.front();
     ids_.pop();
     return id;
@@ -44,6 +46,9 @@ void DockerPool::Release(const std::string& id) {
     }
     {
         std::lock_guard<std::mutex> lock(mtx_);
+        if(!inited_) {
+            return;
+        }
         ids_.push(id);
     }
     cv_.notify_one();

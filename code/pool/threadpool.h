@@ -3,8 +3,9 @@
 #ifndef THREADPOOL_H
 #define THREADPOOL_H
 
-#include <cassert>
 #include <condition_variable>
+#include <cstdio>
+#include <exception>
 #include <functional>
 #include <mutex>
 #include <queue>
@@ -15,7 +16,9 @@
 class ThreadPool {
 public:
     explicit ThreadPool(size_t threadCount = 8) {
-        assert(threadCount > 0);
+        if(threadCount == 0) {
+            threadCount = 1;
+        }
         workers_.reserve(threadCount);
         for(size_t i = 0; i < threadCount; i++) {
             workers_.emplace_back([this] {
@@ -68,7 +71,13 @@ private:
                 tasks_.pop();
             }
 
-            task();
+            try {
+                task();
+            } catch(const std::exception& ex) {
+                std::fprintf(stderr, "ThreadPool task threw: %s\n", ex.what());
+            } catch(...) {
+                std::fprintf(stderr, "ThreadPool task threw an unknown exception\n");
+            }
         }
     }
 

@@ -1,0 +1,47 @@
+# WebServer 静态页压测
+
+在仓库根目录、WSL Ubuntu 里复现。压测目标是 `GET /index.html`（`/` 会在服务端改写成同一文件）。数字以 `bench/results/` 里的 wrk 原始输出为准，汇总见 `docs/benchmark.md`。
+
+## 构建
+
+```bash
+cmake -S . -B build-bench -DCMAKE_BUILD_TYPE=Release
+cmake --build build-bench -j
+```
+
+Release 的 CMake 缓存是 `CMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG`。不要覆盖已有的 `build/` 和 `build-cmake/`。
+
+二进制必须在仓库根目录启动，静态目录取的是进程当前工作目录下的 `resources/`。
+
+## 运行参数
+
+`code/main.cpp` 读两个环境变量，不设置时和原来的硬编码一样：
+
+- `THREAD_NUM`：线程池大小，默认 6。主线程单独跑 epoll Reactor，不在这个数字里。
+- `OPEN_LOG`：`0` 关闭日志，其它值或未设置则开启。默认开启。
+
+监听端口固定 1316。MySQL 连接池在启动时就要连上（静态页本身不查库）。使用已有的 `webserver-mysql` 容器即可，不要跑 `scripts/reset_db.sh`。
+
+本机没有 sudo，wrk 4.1.0 用 `apt-get download` 后 `dpkg -x` 解到 `~/.local`。运行前需要：
+
+```bash
+export LD_LIBRARY_PATH="$HOME/.local/lib:${LD_LIBRARY_PATH:-}"
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+`libluajit-5.1.so.2` 同样用 `dpkg -x` 放到 `~/.local/lib`。
+
+## 脚本
+
+- `start_server.sh start [线程数] [OPEN_LOG] [标签]`：后台启动 `build-bench/server`，PID 写到 `bench/results/server.pid`。
+- `start_server.sh stop`：只停止这个 PID 文件里的进程。
+- `run_wrk.sh 名称 连接数 wrk线程数 "Header"`：预热 5 秒，再测 3 次 30 秒，`--latency`。原始输出在 `bench/results/<名称>/`。
+- `run_matrix.sh`：完整矩阵（keep-alive 100/1000/5000，close 100/1000，线程池 1/4/8，以及一组日志开启对照）。
+- `sample_proc.py`：每秒读 `/proc/<pid>/stat` 和 `status`，算 CPU% 和 RSS。本机没有 pidstat。
+- `parse_results.py`：从原始输出算各指标的中位数，写 `bench/results/summary.txt`。
+
+wrk 的请求模板不会自己加 `Connection` 头。这个服务器只在请求里显式带 `Connection: keep-alive` 且版本是 HTTP/1.1 时才保持连接，所以 keep-alive 组使用 `-H "Connection: keep-alive"`，短连接组使用 `-H "Connection: close"`。
+
+压测前把当前 shell 的 `ulimit -n` 调高（脚本里尝试 1048576）。5000 连接同时受监听 backlog（代码里 `listen(fd, 6)`）和本机端口范围影响；实际错误数以原始输出为准。
+
+每次正式测量同时写 `/proc/loadavg` 和整机 CPU。`other_cores` 是整机忙碌核数减去本次 server 与 wrk。出现下面任一情况就把该组改名为 `*_interfered1` 并重跑一次：中位数 `other_cores > 1.5`，至少 3 个一秒样本的 `other_cores > 1.5`，或 1 分钟 loadavg 中位数高于空载基线 10 以上。空载基线在加负载前采 15 秒。

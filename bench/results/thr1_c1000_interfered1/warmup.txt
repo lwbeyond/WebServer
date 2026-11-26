@@ -1,0 +1,14 @@
+Running 5s test @ http://127.0.0.1:1316/index.html
+  8 threads and 1000 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency    67.44ms  133.98ms   1.72s    97.69%
+    Req/Sec     1.49k   666.34     3.90k    65.50%
+  Latency Distribution
+     50%   53.50ms
+     75%   56.21ms
+     90%   61.82ms
+     99%  829.74ms
+  59273 requests in 5.08s, 18.71MB read
+  Socket errors: connect 0, read 0, write 0, timeout 42
+Requests/sec:  11676.66
+Transfer/sec:      3.69MB

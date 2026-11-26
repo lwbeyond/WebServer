@@ -1,6 +1,8 @@
 
 #include "heaptimer.h"
 
+#include <cstdint>
+#include <limits>
 #include <utility>
 
 void HeapTimer::siftup_(size_t i) {
@@ -37,6 +39,7 @@ bool HeapTimer::siftdown_(size_t index, size_t n) {
 }
 
 void HeapTimer::Add(int id, MS timeout, TimeoutCallBack cb) {
+    std::lock_guard<std::mutex> lock(mtx_);
     assert(id >= 0);
     size_t i;
     if(ref_.count(id) == 0) {
@@ -59,13 +62,20 @@ void HeapTimer::Add(int id, MS timeout, TimeoutCallBack cb) {
 
 void HeapTimer::DoWork(int id) {
     /* 删除指定id结点，并触发回调函数 */
-    if(heap_.empty() || ref_.count(id) == 0) {
-        return;
+    TimeoutCallBack cb;
+    {
+        std::lock_guard<std::mutex> lock(mtx_);
+        if(heap_.empty() || ref_.count(id) == 0) {
+            return;
+        }
+        const size_t i = ref_[id];
+        TimerNode node = heap_[i];
+        del_(i);
+        cb = std::move(node.cb);
     }
-    size_t i = ref_[id];
-    TimerNode node = heap_[i];
-    del_(i);
-    node.cb();
+    if(cb) {
+        cb();
+    }
 }
 
 void HeapTimer::del_(size_t index) {
@@ -88,45 +98,73 @@ void HeapTimer::del_(size_t index) {
 
 void HeapTimer::Adjust(int id, MS timeout) {
     /* 调整指定id的结点 */
+    std::lock_guard<std::mutex> lock(mtx_);
     if(heap_.empty() || ref_.count(id) == 0) {
         return;
     }
-    heap_[ref_[id]].expires = Clock::now() + timeout;
-    siftdown_(ref_[id], heap_.size());
+    const size_t i = ref_[id];
+    heap_[i].expires = Clock::now() + timeout;
+    if(!siftdown_(i, heap_.size())) {
+        siftup_(i);
+    }
+}
+
+void HeapTimer::Cancel(int id) {
+    std::lock_guard<std::mutex> lock(mtx_);
+    if(heap_.empty() || ref_.count(id) == 0) {
+        return;
+    }
+    del_(ref_[id]);
 }
 
 void HeapTimer::Tick() {
-    /* 清除超时结点 */
-    if(heap_.empty()) {
-        return;
-    }
-    while(!heap_.empty()) {
-        TimerNode node = heap_.front();
-        if(std::chrono::duration_cast<MS>(node.expires - Clock::now()).count() > 0) { 
-            break; 
+    /* 清除超时结点。回调在锁外执行，回调里可以再改堆。 */
+    while(true) {
+        TimeoutCallBack cb;
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            if(heap_.empty()) {
+                return;
+            }
+            if(std::chrono::duration_cast<MS>(heap_.front().expires - Clock::now()).count() > 0) {
+                return;
+            }
+            TimerNode node = heap_.front();
+            del_(0);
+            cb = std::move(node.cb);
         }
-        Pop();
-        node.cb();
+        if(cb) {
+            cb();
+        }
     }
 }
 
 void HeapTimer::Pop() {
+    std::lock_guard<std::mutex> lock(mtx_);
     assert(!heap_.empty());
     del_(0);
 }
 
 void HeapTimer::Clear() {
+    std::lock_guard<std::mutex> lock(mtx_);
     ref_.clear();
     heap_.clear();
 }
 
 int HeapTimer::NextTimeout() {
     Tick();
-    int res = -1;
-    if(!heap_.empty()) {
-        res = static_cast<int>(std::chrono::duration_cast<MS>(
-            heap_.front().expires - Clock::now()).count());
-        if(res < 0) { res = 0; }
+    std::lock_guard<std::mutex> lock(mtx_);
+    if(heap_.empty()) {
+        return -1;
     }
-    return res;
+    const int64_t ms = std::chrono::duration_cast<MS>(
+        heap_.front().expires - Clock::now()).count();
+    if(ms <= 0) {
+        return 0;
+    }
+    const int64_t cap = std::numeric_limits<int>::max();
+    if(ms > cap) {
+        return static_cast<int>(cap);
+    }
+    return static_cast<int>(ms);
 }

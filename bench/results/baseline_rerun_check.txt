@@ -1,0 +1,4 @@
+baseline_n=14 median_load1=0.145 median_host_cpu_percent=0.10 median_other_cores=0.020
+run1 n=14 median_load1=0.145 max_load1=0.170 median_host_cpu_percent=0.10 max_host_cpu_percent=1.10 median_server_cpu_percent=0.00 median_wrk_cpu_percent=0.00 median_other_cores=0.020 max_other_cores=0.220 median_rss_kb=20000.0 median_threads=7.0
+run1 burst_samples_other_gt_1.5=0
+contaminated=0

@@ -3,11 +3,11 @@
 #define SQLCONNPOOL_H
 
 #include <mysql/mysql.h>
+#include <condition_variable>
+#include <cstdint>
 #include <mutex>
 #include <queue>
-#include <thread>
-#include <semaphore.h>
-#include <string>
+#include <unordered_map>
 
 #include "../log/log.h"
 
@@ -20,7 +20,7 @@ public:
     int GetFreeConnCount();
 
     bool Init(const char* host, int port,
-              const char* user,const char* pwd, 
+              const char* user,const char* pwd,
               const char* dbName, int connSize);
     void ClosePool();
 
@@ -32,11 +32,15 @@ private:
     int useCount_;
     int freeCount_;
     bool isClosed_;
-    bool semInitialized_;
+    // Bumped on every Init so a handle leased from the previous pool is not
+    // returned into the replacement pool.
+    uint64_t generation_;
 
     std::queue<MYSQL *> connQue_;
+    // Checked-out handles and the generation that lent them.
+    std::unordered_map<MYSQL*, uint64_t> lent_;
     std::mutex mtx_;
-    sem_t semId_;
+    std::condition_variable cv_;
 };
 
 

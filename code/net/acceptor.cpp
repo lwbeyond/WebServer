@@ -65,7 +65,8 @@ bool Acceptor::Open(int port, bool openLinger) {
         return false;
     }
 
-    if(listen(listenFd_, 6) < 0) {
+    constexpr int kListenBacklog = 1024;
+    if(listen(listenFd_, kListenBacklog) < 0) {
         LOG_ERROR("Listen port:%d error! errno=%d", port, errno);
         close(listenFd_);
         listenFd_ = -1;

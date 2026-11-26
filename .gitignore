@@ -1,8 +1,9 @@
-build/
-build-cmake/
-bin/
-log/
-oj_tasks/
+/build/
+/build-cmake/
+/build-bench/
+/bin/
+/log/
+/oj_tasks/
 
 *.o
 *.log

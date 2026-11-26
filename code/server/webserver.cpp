@@ -14,8 +14,8 @@ WebServer::WebServer(
             const char* dbName, int connPoolNum, int threadNum,
             bool openLog, int logLevel, int logQueSize):
             port_(port), openLinger_(OptLinger), timeoutMS_(timeoutMS), isClose_(false),
-            threadpool_(std::make_unique<ThreadPool>(threadNum)),
-            eventLoop_(std::make_unique<EventLoop>())
+            eventLoop_(std::make_unique<EventLoop>()),
+            threadpool_(std::make_unique<ThreadPool>(threadNum))
     {
     char* cwd = getcwd(nullptr, 0);
     assert(cwd);
@@ -103,7 +103,12 @@ void WebServer::Start() {
             }
             else if(events & (EPOLLRDHUP | EPOLLHUP | EPOLLERR)) {
                 assert(users_.count(fd) > 0);
-                CloseConn_(&users_[fd]);
+                HttpConn* client = &users_[fd];
+                if(client->InFlight() > 0) {
+                    client->RequestClose();
+                } else {
+                    CloseConn_(client);
+                }
             }
             else if(events & EPOLLIN) {
                 assert(users_.count(fd) > 0);
@@ -130,17 +135,45 @@ void WebServer::SendError_(int fd, const char*info) {
 
 void WebServer::CloseConn_(HttpConn* client) {
     assert(client);
-    LOG_INFO("Client[%d] quit!", client->GetFd());
-    eventLoop_->DelFd(client->GetFd());
+    const int fd = client->GetFd();
+    LOG_INFO("Client[%d] quit!", fd);
+    // Drop the idle timer before close() so a reused fd cannot be closed
+    // by this connection's callback. Close() itself is idempotent.
+    eventLoop_->CancelTimer(fd);
+    eventLoop_->DelFd(fd);
     client->Close();
+}
+
+void WebServer::ArmConnTimer_(HttpConn* client) {
+    if(timeoutMS_ <= 0 || client == nullptr) {
+        return;
+    }
+    const int fd = client->GetFd();
+    const uint64_t gen = client->Generation();
+    eventLoop_->AddTimer(fd, timeoutMS_, [this, client, gen] {
+        if(client->Generation() != gen || client->IsClosed()) {
+            return;
+        }
+        if(client->InFlight() > 0) {
+            ArmConnTimer_(client);
+            return;
+        }
+        CloseConn_(client);
+    });
+}
+
+void WebServer::FinishFlight_(HttpConn* client, uint64_t generation) {
+    const bool requested = client->CloseRequested();
+    client->LeaveFlight();
+    if(requested && client->Generation() == generation && !client->IsClosed()) {
+        CloseConn_(client);
+    }
 }
 
 void WebServer::AddClient_(int fd, sockaddr_in addr) {
     assert(fd > 0);
     users_[fd].init(fd, addr);
-    if(timeoutMS_ > 0) {
-        eventLoop_->AddTimer(fd, timeoutMS_, std::bind(&WebServer::CloseConn_, this, &users_[fd]));
-    }
+    ArmConnTimer_(&users_[fd]);
     eventLoop_->AddFd(fd, EPOLLIN | connEvent_);
     SetFdNonblock(fd);
     LOG_INFO("Client[%d] in!", users_[fd].GetFd());
@@ -148,14 +181,30 @@ void WebServer::AddClient_(int fd, sockaddr_in addr) {
 
 void WebServer::DealListen_() {
     struct sockaddr_in addr;
-    socklen_t len = sizeof(addr);
     do {
         int fd = acceptor_.Accept(addr);
-        if(fd <= 0) { return;}
-        else if(HttpConn::userCount >= MAX_FD) {
+        if(fd < 0) {
+            if(errno == EAGAIN || errno == EWOULDBLOCK) {
+                return;
+            }
+            if(errno == EINTR || errno == ECONNABORTED) {
+                continue;
+            }
+            // EMFILE/ENFILE still stop this round. Pausing the listen fd
+            // until a connection closes needs a deferred re-arm; returning
+            // avoids a level-triggered busy spin. ET callers already queued
+            // stay pending until the next edge.
+            LOG_ERROR("Accept error! errno=%d", errno);
+            return;
+        }
+        if(fd == 0) {
+            close(fd);
+            continue;
+        }
+        if(HttpConn::userCount >= MAX_FD) {
             SendError_(fd, "Server busy!");
             LOG_WARN("Clients is full!");
-            return;
+            continue;
         }
         AddClient_(fd, addr);
     } while(listenEvent_ & EPOLLET);
@@ -163,14 +212,22 @@ void WebServer::DealListen_() {
 
 void WebServer::DealRead_(HttpConn* client) {
     assert(client);
+    client->EnterFlight();
     ExtendTime_(client);
-    threadpool_->Submit(std::bind(&WebServer::OnRead_, this, client));
+    if(!threadpool_->Submit(std::bind(&WebServer::OnRead_, this, client))) {
+        client->LeaveFlight();
+        CloseConn_(client);
+    }
 }
 
 void WebServer::DealWrite_(HttpConn* client) {
     assert(client);
+    client->EnterFlight();
     ExtendTime_(client);
-    threadpool_->Submit(std::bind(&WebServer::OnWrite_, this, client));
+    if(!threadpool_->Submit(std::bind(&WebServer::OnWrite_, this, client))) {
+        client->LeaveFlight();
+        CloseConn_(client);
+    }
 }
 
 void WebServer::ExtendTime_(HttpConn* client) {
@@ -180,14 +237,20 @@ void WebServer::ExtendTime_(HttpConn* client) {
 
 void WebServer::OnRead_(HttpConn* client) {
     assert(client);
-    int ret = -1;
+    const uint64_t generation = client->Generation();
     int readErrno = 0;
-    ret = client->read(&readErrno);
+    const ssize_t ret = client->read(&readErrno);
+    if(client->Generation() != generation || client->IsClosed()) {
+        client->LeaveFlight();
+        return;
+    }
     if(ret <= 0 && readErrno != EAGAIN) {
         CloseConn_(client);
+        FinishFlight_(client, generation);
         return;
     }
     OnProcess(client);
+    FinishFlight_(client, generation);
 }
 
 void WebServer::OnProcess(HttpConn* client) {
@@ -200,13 +263,18 @@ void WebServer::OnProcess(HttpConn* client) {
 
 void WebServer::OnWrite_(HttpConn* client) {
     assert(client);
-    int ret = -1;
+    const uint64_t generation = client->Generation();
     int writeErrno = 0;
-    ret = client->write(&writeErrno);
+    const ssize_t ret = client->write(&writeErrno);
+    if(client->Generation() != generation || client->IsClosed()) {
+        client->LeaveFlight();
+        return;
+    }
     if(client->ToWriteBytes() == 0) {
         /* 传输完成 */
         if(client->IsKeepAlive()) {
             OnProcess(client);
+            FinishFlight_(client, generation);
             return;
         }
     }
@@ -214,10 +282,18 @@ void WebServer::OnWrite_(HttpConn* client) {
         if(writeErrno == EAGAIN) {
             /* 继续传输 */
             eventLoop_->ModFd(client->GetFd(), connEvent_ | EPOLLOUT);
+            FinishFlight_(client, generation);
             return;
         }
     }
+    else if(ret > 0) {
+        /* 非 ET 写了一部分，剩余字节还在。重新等待 EPOLLOUT。 */
+        eventLoop_->ModFd(client->GetFd(), connEvent_ | EPOLLOUT);
+        FinishFlight_(client, generation);
+        return;
+    }
     CloseConn_(client);
+    FinishFlight_(client, generation);
 }
 
 int WebServer::SetFdNonblock(int fd) {

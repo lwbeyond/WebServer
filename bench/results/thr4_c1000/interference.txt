@@ -1,0 +1,5 @@
+baseline_n=14 median_load1=1.230 median_host_cpu_percent=0.17 median_other_cores=0.035
+run1 n=30 median_load1=3.450 max_load1=3.790 median_host_cpu_percent=23.01 max_host_cpu_percent=30.31 median_server_cpu_percent=405.33 median_wrk_cpu_percent=48.98 median_other_cores=0.064 max_other_cores=1.464 median_rss_kb=24640.0 median_threads=5.0
+run2 n=30 median_load1=4.050 max_load1=4.280 median_host_cpu_percent=22.77 max_host_cpu_percent=26.18 median_server_cpu_percent=405.76 median_wrk_cpu_percent=45.98 median_other_cores=0.037 max_other_cores=0.709 median_rss_kb=24640.0 median_threads=5.0
+run3 n=30 median_load1=4.000 max_load1=4.080 median_host_cpu_percent=23.07 max_host_cpu_percent=24.71 median_server_cpu_percent=404.31 median_wrk_cpu_percent=45.98 median_other_cores=0.120 max_other_cores=0.404 median_rss_kb=25040.0 median_threads=5.0
+contaminated=0

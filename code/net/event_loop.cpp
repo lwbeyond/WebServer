@@ -29,6 +29,10 @@ void EventLoop::AdjustTimer(int id, int timeoutMs) {
     timer_.Adjust(id, MS(timeoutMs));
 }
 
+void EventLoop::CancelTimer(int id) {
+    timer_.Cancel(id);
+}
+
 int EventLoop::GetNextTimeout() {
     return timer_.NextTimeout();
 }

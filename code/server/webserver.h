@@ -43,7 +43,9 @@ private:
 
     void SendError_(int fd, const char*info);
     void ExtendTime_(HttpConn* client);
+    void ArmConnTimer_(HttpConn* client);
     void CloseConn_(HttpConn* client);
+    void FinishFlight_(HttpConn* client, uint64_t generation);
 
     void OnRead_(HttpConn* client);
     void OnWrite_(HttpConn* client);
@@ -62,9 +64,11 @@ private:
     uint32_t listenEvent_;
     uint32_t connEvent_;
    
-    std::unique_ptr<ThreadPool> threadpool_;
+    // Declared before the pool so ~ThreadPool joins workers while the
+    // connections and the event loop are still alive.
     std::unique_ptr<EventLoop> eventLoop_;
     std::unordered_map<int, HttpConn> users_;
+    std::unique_ptr<ThreadPool> threadpool_;
     Router router_;
     Acceptor acceptor_;
 };

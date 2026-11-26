@@ -1,0 +1,6 @@
+cmp_index_default=0
+cmp_index_keepalive=0
+cmp_root=0
+210 bench/results/curl_index_keepalive.body
+121 bench/results/curl_index_keepalive.hdr
+331 total
